@@ -1,0 +1,18 @@
+services:
+  cove_central:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: cove_central
+    ports:
+      - "8001:8001"
+    environment:
+      # Shared Supabase identity store. Service-role key is SECRET.
+      - SUPABASE_URL=${SUPABASE_URL:-}
+      - SUPABASE_SERVICE_ROLE_KEY=${SUPABASE_SERVICE_ROLE_KEY:-}
+      # Optional: only for legacy HS256 access tokens.
+      - SUPABASE_JWT_SECRET=${SUPABASE_JWT_SECRET:-}
+      - CORS_ORIGINS=${CORS_ORIGINS:-*}
+    volumes:
+      - ./app:/app
+    restart: unless-stopped

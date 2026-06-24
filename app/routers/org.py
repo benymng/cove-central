@@ -1,0 +1,84 @@
+"""Organization control-plane endpoints, called by the desktop admin dashboard.
+
+Every endpoint authenticates the caller via their Supabase access token and
+authorizes them as an active admin of an organization. Provisioning and metrics
+are routed to that org's own cove_gateway.
+"""
+from fastapi import APIRouter, HTTPException, Query, Request, status
+from pydantic import BaseModel, Field
+
+import gateway_client
+import supabase_auth
+
+router = APIRouter(prefix="/org", tags=["Organization"])
+
+
+class SetGatewayRequest(BaseModel):
+    gateway_url: str = Field(..., min_length=1, description="The org's gateway base URL")
+    gateway_admin_token: str = Field(..., min_length=1, description="That gateway's ADMIN_TOKEN")
+
+
+class ProvisionKeyRequest(BaseModel):
+    name: str = Field(..., min_length=1, description="Display name (e.g. the member's email)")
+
+
+class DeactivateKeyRequest(BaseModel):
+    gateway_user_id: str = Field(..., min_length=1)
+
+
+async def _admin_gateway(request: Request):
+    """Authorize the caller as an org admin and load their gateway config.
+
+    Returns (organization_id, {"gateway_url", "gateway_admin_token"}). Raises 409
+    if the admin hasn't registered their gateway yet.
+    """
+    ctx = await supabase_auth.require_org_admin(request)
+    gw = await supabase_auth.get_org_gateway(ctx["organization_id"])
+    if not gw:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="No gateway configured for this organization. Set it first via PUT /api/org/gateway.",
+        )
+    return ctx["organization_id"], gw
+
+
+@router.put("/gateway")
+async def set_gateway(req: SetGatewayRequest, request: Request):
+    """Register/update this org's gateway URL + admin token (admin-only)."""
+    ctx = await supabase_auth.require_org_admin(request)
+    base = gateway_client.normalize_base(req.gateway_url)
+    await supabase_auth.set_org_gateway(ctx["organization_id"], base, req.gateway_admin_token)
+    return {"status": "saved", "gateway_url": base}
+
+
+@router.get("/gateway")
+async def get_gateway(request: Request):
+    """Return the configured gateway URL (never the token) + whether it's set."""
+    ctx = await supabase_auth.require_org_admin(request)
+    gw = await supabase_auth.get_org_gateway(ctx["organization_id"])
+    return {"configured": gw is not None, "gateway_url": gw["gateway_url"] if gw else None}
+
+
+@router.post("/provision-key")
+async def provision_key(req: ProvisionKeyRequest, request: Request):
+    """Mint a gateway user + API key for a member of the caller's org."""
+    _, gw = await _admin_gateway(request)
+    return await gateway_client.create_user(gw["gateway_url"], gw["gateway_admin_token"], req.name)
+
+
+@router.post("/deactivate-key")
+async def deactivate_key(req: DeactivateKeyRequest, request: Request):
+    """Revoke a member's gateway key."""
+    _, gw = await _admin_gateway(request)
+    result = await gateway_client.deactivate_user(
+        gw["gateway_url"], gw["gateway_admin_token"], req.gateway_user_id
+    )
+    return {"status": result.get("status", "ok"), "gateway_user_id": req.gateway_user_id}
+
+
+@router.get("/metrics")
+async def org_metrics(request: Request, limit: int = Query(1000, ge=1, le=5000)):
+    """Org-wide usage, read from the org's gateway (one gateway == one org)."""
+    org_id, gw = await _admin_gateway(request)
+    metrics = await gateway_client.recent_metrics(gw["gateway_url"], limit)
+    return {"organization_id": org_id, "metrics": metrics}

@@ -1,0 +1,73 @@
+"""Thin client for talking to a single company's cove_gateway.
+
+cove-central calls a gateway's existing ADMIN_TOKEN-protected admin API to mint
+and revoke user keys, and its metrics API to read usage. Each org's gateway URL
+and admin token come from Supabase (see supabase_auth.get_org_gateway).
+"""
+from typing import Any, Dict, List
+
+import httpx
+from fastapi import HTTPException, status
+
+
+def normalize_base(url: str) -> str:
+    """Reduce any gateway URL to its scheme+host base.
+
+    Accepts a bare base ("https://acme.example.com") or a full chat endpoint
+    ("https://acme.example.com/v1/chat/completions") and returns the base.
+    """
+    base = (url or "").strip().rstrip("/")
+    for suffix in ("/v1/chat/completions", "/chat/completions", "/v1"):
+        if base.endswith(suffix):
+            base = base[: -len(suffix)]
+            break
+    return base.rstrip("/")
+
+
+def _admin_headers(token: str) -> Dict[str, str]:
+    return {"X-Admin-Token": token, "Content-Type": "application/json"}
+
+
+async def create_user(gateway_url: str, admin_token: str, name: str) -> Dict[str, str]:
+    """Provision a gateway user + key. Returns {gateway_user_id, api_key}."""
+    base = normalize_base(gateway_url)
+    async with httpx.AsyncClient(timeout=20) as client:
+        resp = await client.post(
+            f"{base}/api/admin/users", headers=_admin_headers(admin_token), json={"name": name}
+        )
+    if resp.status_code >= 400:
+        raise HTTPException(
+            status_code=status.HTTP_502_BAD_GATEWAY,
+            detail=f"Gateway provision failed ({resp.status_code}): {resp.text}",
+        )
+    data = resp.json()
+    return {"gateway_user_id": data["user"]["id"], "api_key": data["api_key"]}
+
+
+async def deactivate_user(gateway_url: str, admin_token: str, gateway_user_id: str) -> Dict[str, Any]:
+    base = normalize_base(gateway_url)
+    async with httpx.AsyncClient(timeout=20) as client:
+        resp = await client.post(
+            f"{base}/api/admin/users/{gateway_user_id}/deactivate",
+            headers=_admin_headers(admin_token),
+        )
+    if resp.status_code >= 400:
+        raise HTTPException(
+            status_code=status.HTTP_502_BAD_GATEWAY,
+            detail=f"Gateway deactivate failed ({resp.status_code}): {resp.text}",
+        )
+    return resp.json()
+
+
+async def recent_metrics(gateway_url: str, limit: int = 1000) -> List[Dict[str, Any]]:
+    """All recent calls on the gateway. A gateway serves exactly one business, so
+    this is the whole organization's usage."""
+    base = normalize_base(gateway_url)
+    async with httpx.AsyncClient(timeout=20) as client:
+        resp = await client.get(f"{base}/api/metrics/recent", params={"limit": limit})
+    if resp.status_code >= 400:
+        raise HTTPException(
+            status_code=status.HTTP_502_BAD_GATEWAY,
+            detail=f"Gateway metrics failed ({resp.status_code}): {resp.text}",
+        )
+    return resp.json().get("metrics", [])

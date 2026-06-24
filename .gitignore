@@ -1,0 +1,17 @@
+# Python
+__pycache__/
+*.pyc
+*.pyo
+.pytest_cache/
+
+# Virtualenvs
+.venv/
+venv/
+env/
+
+# Secrets (Supabase service-role key + JWT secret). Keep .env.example committed.
+.env
+.env.*
+!.env.example
+
+.DS_Store
