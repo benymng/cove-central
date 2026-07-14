@@ -4,6 +4,8 @@ Every endpoint authenticates the caller via their Supabase access token and
 authorizes them as an active admin of an organization. Provisioning and metrics
 are routed to that org's own cove_gateway.
 """
+from typing import List, Optional
+
 from fastapi import APIRouter, HTTPException, Query, Request, status
 from pydantic import BaseModel, Field
 
@@ -24,6 +26,11 @@ class ProvisionKeyRequest(BaseModel):
 
 class DeactivateKeyRequest(BaseModel):
     gateway_user_id: str = Field(..., min_length=1)
+
+
+class AllowedModelsRequest(BaseModel):
+    # None => unrestricted; a list => the allowlist. Absent field also means None.
+    models: Optional[List[str]] = Field(default=None)
 
 
 async def _admin_gateway(request: Request):
@@ -74,6 +81,21 @@ async def deactivate_key(req: DeactivateKeyRequest, request: Request):
         gw["gateway_url"], gw["gateway_admin_token"], req.gateway_user_id
     )
     return {"status": result.get("status", "ok"), "gateway_user_id": req.gateway_user_id}
+
+
+@router.put("/allowed-models")
+async def set_allowed_models(req: AllowedModelsRequest, request: Request):
+    """Set the org's model allowlist (admin-only).
+
+    Writes it to Supabase (so members' clients filter their pickers) AND pushes
+    it to the org's gateway (so it's enforced server-side). Both must succeed;
+    the gateway push happens second so a Supabase failure doesn't leave the
+    gateway ahead of the source of truth.
+    """
+    org_id, gw = await _admin_gateway(request)
+    await supabase_auth.set_org_allowed_models(org_id, req.models)
+    await gateway_client.set_allowed_models(gw["gateway_url"], gw["gateway_admin_token"], req.models)
+    return {"status": "saved", "models": req.models}
 
 
 @router.get("/metrics")

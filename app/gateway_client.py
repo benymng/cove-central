@@ -4,7 +4,7 @@ cove-central calls a gateway's existing ADMIN_TOKEN-protected admin API to mint
 and revoke user keys, and its metrics API to read usage. Each org's gateway URL
 and admin token come from Supabase (see supabase_auth.get_org_gateway).
 """
-from typing import Any, Dict, List
+from typing import Any, Dict, List, Optional
 
 import httpx
 from fastapi import HTTPException, status
@@ -55,6 +55,26 @@ async def deactivate_user(gateway_url: str, admin_token: str, gateway_user_id: s
         raise HTTPException(
             status_code=status.HTTP_502_BAD_GATEWAY,
             detail=f"Gateway deactivate failed ({resp.status_code}): {resp.text}",
+        )
+    return resp.json()
+
+
+async def set_allowed_models(
+    gateway_url: str, admin_token: str, models: Optional[List[str]]
+) -> Dict[str, Any]:
+    """Push the org's model allowlist to its gateway so it can enforce it
+    server-side. Pass None to make the gateway unrestricted again."""
+    base = normalize_base(gateway_url)
+    async with httpx.AsyncClient(timeout=20) as client:
+        resp = await client.put(
+            f"{base}/api/admin/allowed-models",
+            headers=_admin_headers(admin_token),
+            json={"models": models},
+        )
+    if resp.status_code >= 400:
+        raise HTTPException(
+            status_code=status.HTTP_502_BAD_GATEWAY,
+            detail=f"Gateway allowlist update failed ({resp.status_code}): {resp.text}",
         )
     return resp.json()
 
