@@ -91,3 +91,21 @@ async def recent_metrics(gateway_url: str, limit: int = 1000) -> List[Dict[str, 
             detail=f"Gateway metrics failed ({resp.status_code}): {resp.text}",
         )
     return resp.json().get("metrics", [])
+
+
+async def recent_audit(gateway_url: str, admin_token: str, limit: int = 200) -> List[Dict[str, Any]]:
+    """The gateway's privileged-action audit trail (key create/revoke, allowlist
+    changes, blocked-model attempts). Guarded by the gateway ADMIN_TOKEN."""
+    base = normalize_base(gateway_url)
+    async with httpx.AsyncClient(timeout=20) as client:
+        resp = await client.get(
+            f"{base}/api/admin/audit-log",
+            headers=_admin_headers(admin_token),
+            params={"limit": limit},
+        )
+    if resp.status_code >= 400:
+        raise HTTPException(
+            status_code=status.HTTP_502_BAD_GATEWAY,
+            detail=f"Gateway audit log failed ({resp.status_code}): {resp.text}",
+        )
+    return resp.json().get("entries", [])

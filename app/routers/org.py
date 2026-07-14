@@ -104,3 +104,15 @@ async def org_metrics(request: Request, limit: int = Query(1000, ge=1, le=5000))
     org_id, gw = await _admin_gateway(request)
     metrics = await gateway_client.recent_metrics(gw["gateway_url"], limit)
     return {"organization_id": org_id, "metrics": metrics}
+
+
+@router.get("/audit-log")
+async def org_audit_log(request: Request, limit: int = Query(200, ge=1, le=1000)):
+    """The org gateway's privileged-action audit trail (admin-only).
+
+    Proxied with the gateway ADMIN_TOKEN, which stays server-side in central and
+    is never exposed to the client — same trust model as key provisioning.
+    """
+    org_id, gw = await _admin_gateway(request)
+    entries = await gateway_client.recent_audit(gw["gateway_url"], gw["gateway_admin_token"], limit)
+    return {"organization_id": org_id, "entries": entries}
