@@ -33,6 +33,14 @@ class AllowedModelsRequest(BaseModel):
     models: Optional[List[str]] = Field(default=None)
 
 
+class MemberLimitsRequest(BaseModel):
+    gateway_user_id: str = Field(..., min_length=1)
+    # None => unlimited for that period. The dashboard always sends both, so this
+    # stays a plain "replace this key's budgets" write.
+    daily_token_limit: Optional[int] = Field(default=None, ge=1)
+    monthly_token_limit: Optional[int] = Field(default=None, ge=1)
+
+
 async def _admin_gateway(request: Request):
     """Authorize the caller as an org admin and load their gateway config.
 
@@ -96,6 +104,41 @@ async def set_allowed_models(req: AllowedModelsRequest, request: Request):
     await supabase_auth.set_org_allowed_models(org_id, req.models)
     await gateway_client.set_allowed_models(gw["gateway_url"], gw["gateway_admin_token"], req.models)
     return {"status": "saved", "models": req.models}
+
+
+@router.get("/member-keys")
+async def member_keys(request: Request):
+    """Every key on the org's gateway with its token budgets and usage so far.
+
+    Proxied with the gateway ADMIN_TOKEN, which stays server-side here and is
+    never exposed to the client — same trust model as key provisioning. The
+    gateway only stores key hashes, so no key material can come back through.
+    """
+    org_id, gw = await _admin_gateway(request)
+    users = await gateway_client.list_users(gw["gateway_url"], gw["gateway_admin_token"])
+    return {"organization_id": org_id, "users": users}
+
+
+@router.put("/member-limits")
+async def set_member_limits(req: MemberLimitsRequest, request: Request):
+    """Set one member key's token budgets (admin-only).
+
+    Unlike the model allowlist this is gateway-only state: budgets are per-key,
+    not per-org, and the gateway is the only thing that can enforce them, so
+    there's no Supabase column to keep in sync.
+
+    The caller can name any gateway_user_id, but _admin_gateway resolves the
+    gateway from *their own* org — and one gateway serves exactly one business —
+    so an admin can only ever reach their own org's keys.
+    """
+    _, gw = await _admin_gateway(request)
+    return await gateway_client.set_user_limits(
+        gw["gateway_url"],
+        gw["gateway_admin_token"],
+        req.gateway_user_id,
+        req.daily_token_limit,
+        req.monthly_token_limit,
+    )
 
 
 @router.get("/metrics")

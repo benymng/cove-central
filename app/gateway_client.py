@@ -79,6 +79,54 @@ async def set_allowed_models(
     return resp.json()
 
 
+async def list_users(gateway_url: str, admin_token: str) -> List[Dict[str, Any]]:
+    """Every key on the gateway with its token budgets and usage so far.
+
+    A gateway serves exactly one business, so this is the whole org's key list.
+    Never includes key material — the gateway only stores key hashes.
+    """
+    base = normalize_base(gateway_url)
+    async with httpx.AsyncClient(timeout=20) as client:
+        resp = await client.get(f"{base}/api/admin/users", headers=_admin_headers(admin_token))
+    if resp.status_code >= 400:
+        raise HTTPException(
+            status_code=status.HTTP_502_BAD_GATEWAY,
+            detail=f"Gateway user list failed ({resp.status_code}): {resp.text}",
+        )
+    return resp.json().get("users", [])
+
+
+async def set_user_limits(
+    gateway_url: str,
+    admin_token: str,
+    gateway_user_id: str,
+    daily_token_limit: Optional[int],
+    monthly_token_limit: Optional[int],
+) -> Dict[str, Any]:
+    """Set one key's token budgets on the gateway. None means unlimited."""
+    base = normalize_base(gateway_url)
+    async with httpx.AsyncClient(timeout=20) as client:
+        resp = await client.put(
+            f"{base}/api/admin/users/{gateway_user_id}/limits",
+            headers=_admin_headers(admin_token),
+            json={
+                "daily_token_limit": daily_token_limit,
+                "monthly_token_limit": monthly_token_limit,
+            },
+        )
+    if resp.status_code == 404:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="That key no longer exists on the gateway. Rotate the member's key and retry.",
+        )
+    if resp.status_code >= 400:
+        raise HTTPException(
+            status_code=status.HTTP_502_BAD_GATEWAY,
+            detail=f"Gateway limits update failed ({resp.status_code}): {resp.text}",
+        )
+    return resp.json()
+
+
 async def recent_metrics(gateway_url: str, limit: int = 1000) -> List[Dict[str, Any]]:
     """All recent calls on the gateway. A gateway serves exactly one business, so
     this is the whole organization's usage."""
