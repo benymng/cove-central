@@ -97,22 +97,20 @@ async def list_users(gateway_url: str, admin_token: str) -> List[Dict[str, Any]]
 
 
 async def set_user_limits(
-    gateway_url: str,
-    admin_token: str,
-    gateway_user_id: str,
-    daily_token_limit: Optional[int],
-    monthly_token_limit: Optional[int],
+    gateway_url: str, admin_token: str, gateway_user_id: str, limits: Dict[str, Any]
 ) -> Dict[str, Any]:
-    """Set one key's token budgets on the gateway. None means unlimited."""
+    """Set one key's budgets on the gateway. None values mean unlimited.
+
+    `limits` carries the four provider-split budgets (local tokens, cloud USD,
+    each daily/monthly); it's passed through as a unit so adding a budget doesn't
+    mean re-threading a new parameter through every layer.
+    """
     base = normalize_base(gateway_url)
     async with httpx.AsyncClient(timeout=20) as client:
         resp = await client.put(
             f"{base}/api/admin/users/{gateway_user_id}/limits",
             headers=_admin_headers(admin_token),
-            json={
-                "daily_token_limit": daily_token_limit,
-                "monthly_token_limit": monthly_token_limit,
-            },
+            json=limits,
         )
     if resp.status_code == 404:
         raise HTTPException(
@@ -123,6 +121,40 @@ async def set_user_limits(
         raise HTTPException(
             status_code=status.HTTP_502_BAD_GATEWAY,
             detail=f"Gateway limits update failed ({resp.status_code}): {resp.text}",
+        )
+    return resp.json()
+
+
+async def get_model_prices(gateway_url: str, admin_token: str) -> Dict[str, Any]:
+    """The gateway's per-model USD rates: defaults, admin overrides, effective."""
+    base = normalize_base(gateway_url)
+    async with httpx.AsyncClient(timeout=20) as client:
+        resp = await client.get(
+            f"{base}/api/admin/model-prices", headers=_admin_headers(admin_token)
+        )
+    if resp.status_code >= 400:
+        raise HTTPException(
+            status_code=status.HTTP_502_BAD_GATEWAY,
+            detail=f"Gateway price fetch failed ({resp.status_code}): {resp.text}",
+        )
+    return resp.json()
+
+
+async def set_model_prices(
+    gateway_url: str, admin_token: str, prices: Dict[str, Dict[str, float]]
+) -> Dict[str, Any]:
+    """Replace the gateway's admin price overrides. {} falls back to defaults."""
+    base = normalize_base(gateway_url)
+    async with httpx.AsyncClient(timeout=20) as client:
+        resp = await client.put(
+            f"{base}/api/admin/model-prices",
+            headers=_admin_headers(admin_token),
+            json={"prices": prices},
+        )
+    if resp.status_code >= 400:
+        raise HTTPException(
+            status_code=status.HTTP_502_BAD_GATEWAY,
+            detail=f"Gateway price update failed ({resp.status_code}): {resp.text}",
         )
     return resp.json()
 

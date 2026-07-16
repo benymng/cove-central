@@ -4,7 +4,7 @@ Every endpoint authenticates the caller via their Supabase access token and
 authorizes them as an active admin of an organization. Provisioning and metrics
 are routed to that org's own cove_gateway.
 """
-from typing import List, Optional
+from typing import Any, Dict, List, Optional
 
 from fastapi import APIRouter, HTTPException, Query, Request, status
 from pydantic import BaseModel, Field
@@ -34,11 +34,22 @@ class AllowedModelsRequest(BaseModel):
 
 
 class MemberLimitsRequest(BaseModel):
+    """Budgets are split by provider: local inference burns our own hardware and
+    is capped in tokens, cloud burns money and is capped in USD.
+
+    None => unlimited for that period. The dashboard always sends all four, so
+    this stays a plain "replace this key's budgets" write.
+    """
     gateway_user_id: str = Field(..., min_length=1)
-    # None => unlimited for that period. The dashboard always sends both, so this
-    # stays a plain "replace this key's budgets" write.
-    daily_token_limit: Optional[int] = Field(default=None, ge=1)
-    monthly_token_limit: Optional[int] = Field(default=None, ge=1)
+    daily_local_token_limit: Optional[int] = Field(default=None, ge=1)
+    monthly_local_token_limit: Optional[int] = Field(default=None, ge=1)
+    daily_cloud_usd_limit: Optional[float] = Field(default=None, gt=0)
+    monthly_cloud_usd_limit: Optional[float] = Field(default=None, gt=0)
+
+
+class ModelPricesRequest(BaseModel):
+    # {model_id: {"input": usd_per_1m, "output": usd_per_1m}}
+    prices: Dict[str, Dict[str, float]] = Field(default_factory=dict)
 
 
 async def _admin_gateway(request: Request):
@@ -132,12 +143,29 @@ async def set_member_limits(req: MemberLimitsRequest, request: Request):
     so an admin can only ever reach their own org's keys.
     """
     _, gw = await _admin_gateway(request)
+    limits = req.model_dump(exclude={"gateway_user_id"})
     return await gateway_client.set_user_limits(
-        gw["gateway_url"],
-        gw["gateway_admin_token"],
-        req.gateway_user_id,
-        req.daily_token_limit,
-        req.monthly_token_limit,
+        gw["gateway_url"], gw["gateway_admin_token"], req.gateway_user_id, limits
+    )
+
+
+@router.get("/model-prices")
+async def model_prices(request: Request):
+    """The gateway's per-model USD rates used to price cloud calls (admin-only)."""
+    _, gw = await _admin_gateway(request)
+    return await gateway_client.get_model_prices(gw["gateway_url"], gw["gateway_admin_token"])
+
+
+@router.put("/model-prices")
+async def update_model_prices(req: ModelPricesRequest, request: Request):
+    """Override the gateway's per-model rates. Send {} to fall back to defaults.
+
+    Gateway-only state, like budgets: the rates exist to price calls at the point
+    they're metered, so the gateway is the only place they need to be.
+    """
+    _, gw = await _admin_gateway(request)
+    return await gateway_client.set_model_prices(
+        gw["gateway_url"], gw["gateway_admin_token"], req.prices
     )
 
 
