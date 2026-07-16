@@ -159,12 +159,21 @@ async def set_model_prices(
     return resp.json()
 
 
-async def recent_metrics(gateway_url: str, limit: int = 1000) -> List[Dict[str, Any]]:
+async def recent_metrics(gateway_url: str, admin_token: str, limit: int = 1000) -> List[Dict[str, Any]]:
     """All recent calls on the gateway. A gateway serves exactly one business, so
-    this is the whole organization's usage."""
+    this is the whole organization's usage.
+
+    Needs the ADMIN_TOKEN: the gateway scopes an unauthenticated or member-key
+    read to that member alone, so org-wide requires proving we're the control
+    plane. The token stays server-side here, as with every other admin call.
+    """
     base = normalize_base(gateway_url)
     async with httpx.AsyncClient(timeout=20) as client:
-        resp = await client.get(f"{base}/api/metrics/recent", params={"limit": limit})
+        resp = await client.get(
+            f"{base}/api/metrics/recent",
+            headers=_admin_headers(admin_token),
+            params={"limit": limit},
+        )
     if resp.status_code >= 400:
         raise HTTPException(
             status_code=status.HTTP_502_BAD_GATEWAY,

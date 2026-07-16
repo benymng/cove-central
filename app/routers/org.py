@@ -173,7 +173,9 @@ async def update_model_prices(req: ModelPricesRequest, request: Request):
 async def org_metrics(request: Request, limit: int = Query(1000, ge=1, le=5000)):
     """Org-wide usage, read from the org's gateway (one gateway == one org)."""
     org_id, gw = await _admin_gateway(request)
-    metrics = await gateway_client.recent_metrics(gw["gateway_url"], limit)
+    metrics = await gateway_client.recent_metrics(
+        gw["gateway_url"], gw["gateway_admin_token"], limit
+    )
     return {"organization_id": org_id, "metrics": metrics}
 
 
