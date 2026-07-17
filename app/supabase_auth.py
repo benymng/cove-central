@@ -169,6 +169,23 @@ async def get_org_gateway(organization_id: str) -> Optional[Dict[str, str]]:
     return {"gateway_url": gateway_url, "gateway_admin_token": token}
 
 
+async def set_org_allowed_models(organization_id: str, models: Optional[List[str]]) -> None:
+    """Persist the org's model allowlist on the organizations row (members read
+    it via RLS to filter their pickers). None clears the restriction."""
+    async with httpx.AsyncClient(timeout=15) as client:
+        resp = await client.patch(
+            _rest_url("organizations"),
+            headers=_service_headers({"Content-Type": "application/json", "Prefer": "return=minimal"}),
+            params={"id": f"eq.{organization_id}"},
+            json={"allowed_models": models},
+        )
+    if resp.status_code >= 400:
+        raise HTTPException(
+            status_code=status.HTTP_502_BAD_GATEWAY,
+            detail=f"Failed to save allowlist ({resp.status_code}): {resp.text}",
+        )
+
+
 async def set_org_gateway(organization_id: str, gateway_url: str, gateway_admin_token: str) -> None:
     """Persist an org's gateway base URL (on organizations, member-readable) and
     its admin token (on org_gateways, central-only)."""
