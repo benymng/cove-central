@@ -151,6 +151,22 @@ async def require_org_admin(request: Request) -> Dict[str, Any]:
     return {"caller": caller, "organization_id": rows[0]["organization_id"]}
 
 
+async def get_user_memberships(user_id: str) -> List[Dict[str, Any]]:
+    """Return the caller's own membership rows (org id + gateway user id).
+
+    Used by self-service account closure to revoke the member's gateway key(s)
+    before their Supabase user is deleted. Read with the service-role key so it
+    works regardless of the caller's role — it only ever returns their own rows.
+    """
+    return await _rest_get(
+        "memberships",
+        {
+            "select": "organization_id,gateway_user_id",
+            "user_id": f"eq.{user_id}",
+        },
+    )
+
+
 async def get_org_gateway(organization_id: str) -> Optional[Dict[str, str]]:
     """Return {"gateway_url", "gateway_admin_token"} for an org, or None if the
     admin hasn't configured their gateway yet."""
