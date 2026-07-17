@@ -159,7 +159,9 @@ async def set_model_prices(
     return resp.json()
 
 
-async def recent_metrics(gateway_url: str, admin_token: str, limit: int = 1000) -> List[Dict[str, Any]]:
+async def recent_metrics(
+    gateway_url: str, admin_token: str, limit: int = 1000, since: Optional[str] = None
+) -> List[Dict[str, Any]]:
     """All recent calls on the gateway. A gateway serves exactly one business, so
     this is the whole organization's usage.
 
@@ -168,11 +170,14 @@ async def recent_metrics(gateway_url: str, admin_token: str, limit: int = 1000) 
     plane. The token stays server-side here, as with every other admin call.
     """
     base = normalize_base(gateway_url)
+    params: Dict[str, Any] = {"limit": limit}
+    if since:
+        params["since"] = since
     async with httpx.AsyncClient(timeout=20) as client:
         resp = await client.get(
             f"{base}/api/metrics/recent",
             headers=_admin_headers(admin_token),
-            params={"limit": limit},
+            params=params,
         )
     if resp.status_code >= 400:
         raise HTTPException(
