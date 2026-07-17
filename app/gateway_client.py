@@ -174,8 +174,10 @@ async def recent_metrics(
     if since:
         params["since"] = since
     async with httpx.AsyncClient(timeout=20) as client:
+        # /api/usage/recent is the current path; the gateway keeps /api/metrics/recent
+        # as an alias, but "metrics" in the URL is blocked by browser privacy filters.
         resp = await client.get(
-            f"{base}/api/metrics/recent",
+            f"{base}/api/usage/recent",
             headers=_admin_headers(admin_token),
             params=params,
         )

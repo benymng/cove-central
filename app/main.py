@@ -12,7 +12,7 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from config import settings
-from routers import org
+from routers import account, org
 
 app = FastAPI(
     title="cove-central",
@@ -29,6 +29,7 @@ app.add_middleware(
 )
 
 app.include_router(org.router, prefix="/api")
+app.include_router(account.router, prefix="/api")
 
 
 @app.get("/")
@@ -42,7 +43,9 @@ def read_root():
             "get_gateway": "GET /api/org/gateway",
             "provision_key": "POST /api/org/provision-key",
             "deactivate_key": "POST /api/org/deactivate-key",
-            "org_metrics": "GET /api/org/metrics",
+            "org_usage": "GET /api/org/usage",
+            "org_usage (legacy alias)": "GET /api/org/metrics",
+            "deactivate_my_keys": "POST /api/account/deactivate-my-keys",
         },
     }
 

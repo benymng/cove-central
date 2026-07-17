@@ -169,6 +169,11 @@ async def update_model_prices(req: ModelPricesRequest, request: Request):
     )
 
 
+# Canonical path is /api/org/usage; /api/org/metrics is kept as an alias because
+# the desktop app shipped calling it. "metrics" in a URL trips browser privacy
+# filters (the request dies as ERR_BLOCKED_BY_CLIENT before it leaves the page),
+# so the web build calls /usage while older native clients keep hitting /metrics.
+@router.get("/usage")
 @router.get("/metrics")
 async def org_metrics(
     request: Request,
