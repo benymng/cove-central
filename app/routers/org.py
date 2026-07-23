@@ -52,6 +52,18 @@ class ModelPricesRequest(BaseModel):
     prices: Dict[str, Dict[str, float]] = Field(default_factory=dict)
 
 
+class CustomProvider(BaseModel):
+    id: str = Field(..., min_length=1, description="Routing slug (X-Cove-Provider)")
+    label: str = Field(..., min_length=1, description="Human-facing name")
+    base_url: str = Field(..., min_length=1, description="OpenAI-compatible base URL")
+    # Blank => keep the key already stored on the gateway for this id.
+    api_key: Optional[str] = Field(default=None, description="Upstream API key")
+
+
+class CustomProvidersRequest(BaseModel):
+    providers: List[CustomProvider] = Field(default_factory=list)
+
+
 async def _admin_gateway(request: Request):
     """Authorize the caller as an org admin and load their gateway config.
 
@@ -115,6 +127,37 @@ async def set_allowed_models(req: AllowedModelsRequest, request: Request):
     await supabase_auth.set_org_allowed_models(org_id, req.models)
     await gateway_client.set_allowed_models(gw["gateway_url"], gw["gateway_admin_token"], req.models)
     return {"status": "saved", "models": req.models}
+
+
+@router.get("/custom-providers")
+async def get_custom_providers(request: Request):
+    """The org's registered custom OpenAI-compatible providers (admin-only).
+
+    Read straight from the gateway (the source of truth), with api_keys redacted
+    to a has_key boolean — the dashboard needs base_url + whether a key is set,
+    never the key itself."""
+    _, gw = await _admin_gateway(request)
+    providers = await gateway_client.get_custom_providers(
+        gw["gateway_url"], gw["gateway_admin_token"]
+    )
+    return {"providers": providers}
+
+
+@router.put("/custom-providers")
+async def set_custom_providers(req: CustomProvidersRequest, request: Request):
+    """Replace the org's custom providers (admin-only).
+
+    Pushes the full records (base_url + api_key) to the org's gateway, then
+    writes a redacted {id,label} mirror to Supabase so members' clients can list
+    them. The gateway push happens first so the key reaches the enforcing tier
+    before the member-visible mirror is published."""
+    org_id, gw = await _admin_gateway(request)
+    payload = [p.model_dump() for p in req.providers]
+    saved = await gateway_client.set_custom_providers(
+        gw["gateway_url"], gw["gateway_admin_token"], payload
+    )
+    await supabase_auth.set_org_custom_providers(org_id, saved)
+    return {"status": "saved", "providers": saved}
 
 
 @router.get("/member-keys")

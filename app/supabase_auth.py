@@ -202,6 +202,34 @@ async def set_org_allowed_models(organization_id: str, models: Optional[List[str
         )
 
 
+async def set_org_custom_providers(
+    organization_id: str, providers: List[Dict[str, Any]]
+) -> None:
+    """Persist a REDACTED mirror of the org's custom providers on the
+    organizations row so members' clients can list them in the model picker.
+
+    Only public metadata ({id, label}) is stored here — never base_url or
+    api_key. The full record with the key lives on the gateway; members route to
+    these providers through the gateway and must never see the credential."""
+    mirror = [
+        {"id": p.get("id"), "label": p.get("label")}
+        for p in providers
+        if p.get("id")
+    ]
+    async with httpx.AsyncClient(timeout=15) as client:
+        resp = await client.patch(
+            _rest_url("organizations"),
+            headers=_service_headers({"Content-Type": "application/json", "Prefer": "return=minimal"}),
+            params={"id": f"eq.{organization_id}"},
+            json={"custom_providers": mirror},
+        )
+    if resp.status_code >= 400:
+        raise HTTPException(
+            status_code=status.HTTP_502_BAD_GATEWAY,
+            detail=f"Failed to save custom providers ({resp.status_code}): {resp.text}",
+        )
+
+
 async def set_org_gateway(organization_id: str, gateway_url: str, gateway_admin_token: str) -> None:
     """Persist an org's gateway base URL (on organizations, member-readable) and
     its admin token (on org_gateways, central-only)."""

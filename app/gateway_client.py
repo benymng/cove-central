@@ -79,6 +79,43 @@ async def set_allowed_models(
     return resp.json()
 
 
+async def get_custom_providers(gateway_url: str, admin_token: str) -> List[Dict[str, Any]]:
+    """The org's registered custom providers, with api_keys redacted by the
+    gateway (each carries a has_key boolean instead). For the admin editor."""
+    base = normalize_base(gateway_url)
+    async with httpx.AsyncClient(timeout=20) as client:
+        resp = await client.get(
+            f"{base}/api/admin/custom-providers", headers=_admin_headers(admin_token)
+        )
+    if resp.status_code >= 400:
+        raise HTTPException(
+            status_code=status.HTTP_502_BAD_GATEWAY,
+            detail=f"Gateway provider read failed ({resp.status_code}): {resp.text}",
+        )
+    return resp.json().get("providers", [])
+
+
+async def set_custom_providers(
+    gateway_url: str, admin_token: str, providers: List[Dict[str, Any]]
+) -> List[Dict[str, Any]]:
+    """Push the org's custom OpenAI-compatible providers to its gateway, keys and
+    all — the key lives only on the gateway. A provider whose api_key is blank
+    keeps whatever the gateway already has stored for that id."""
+    base = normalize_base(gateway_url)
+    async with httpx.AsyncClient(timeout=20) as client:
+        resp = await client.put(
+            f"{base}/api/admin/custom-providers",
+            headers=_admin_headers(admin_token),
+            json={"providers": providers},
+        )
+    if resp.status_code >= 400:
+        raise HTTPException(
+            status_code=status.HTTP_502_BAD_GATEWAY,
+            detail=f"Gateway provider update failed ({resp.status_code}): {resp.text}",
+        )
+    return resp.json().get("providers", [])
+
+
 async def list_users(gateway_url: str, admin_token: str) -> List[Dict[str, Any]]:
     """Every key on the gateway with its token budgets and usage so far.
 
